@@ -3,6 +3,12 @@
 #endif
 #include <windows.h>
 #include <stdio.h>
+#include <stdlib.h>
+typedef struct appState{
+    wchar_t text[256];
+    int textLen;
+}appState;
+
  // compile with gcc main.c -municode -lgdi32 -luser32 -o app.exe
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
@@ -18,6 +24,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
 
     RegisterClass(&wc);
 
+    // Allocate and innitialise the state
+    appState *state = malloc(sizeof(appState));
+    state->text[0] = L'0';
+    state->textLen = 0;
+
     //create the window
     HWND hwnd = CreateWindowEx(
         0, // optional window style
@@ -29,7 +40,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
         NULL, // parernt window
         NULL, // menue
         hInstance, // isntance handle
-        NULL
+        state
     );
     
     if(!hwnd)
@@ -58,11 +69,63 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
 
 LRESULT CALLBACK WindowProc(HWND hwnd,UINT uMsg,WPARAM wParam, LPARAM lParam)
 {
+    appState *state = (appState*)GetWindowLongPtr(hwnd, GWLP_USERDATA);
     switch(uMsg)
     {
         case WM_DESTROY:
-        PostQuitMessage(0);
+            if(state)
+            free(state);
+
+            PostQuitMessage(0);
         return 0;
+        case WM_CREATE:
+        {
+            // recieve the state
+            CREATESTRUCT *cs = (CREATESTRUCT *)lParam;
+            appState *initial = (appState *)cs->lpCreateParams;
+            SetWindowLongPtr(hwnd,GWLP_USERDATA,(LONG_PTR)initial);
+        }
+        return 0;
+        case WM_CHAR:
+        if (state && state->textLen < 255){
+            wchar_t ch = (wchar_t)wParam;
+            if(ch >= 32)
+            {
+                // add the ch to the buffer then null terminte it
+                state->text[state->textLen++] = ch;
+                state->text[state->textLen] = L'0';
+                InvalidateRect(hwnd,NULL,TRUE);
+            }
+
+        }
+        return 0;
+        case WM_KEYDOWN:{
+        if(wParam == VK_BACK && state->textLen > 0)
+        {
+            // handle space bar,
+            state->textLen--;
+            state->text[state->textLen] = L'\0';
+            InvalidateRect(hwnd,NULL,TRUE);
+        }
+        if(wParam ==VK_RETURN)
+        {
+            // handle newline
+            if(state->textLen < 255)
+            state->text[state->textLen++] = L'\n';
+            state->text[state->textLen] = L'\0';
+            InvalidateRect(hwnd,NULL,TRUE);
+        }
+        if(wParam ==VK_TAB)
+        {
+            // handle tabs
+            if(state->textLen < 255)
+            state->text[state->textLen++] = L'\t';
+            state->text[state->textLen] = L'\0';
+            InvalidateRect(hwnd,NULL,TRUE);
+        }
+        }
+        return 0;
+        
         case WM_PAINT:
         {
             PAINTSTRUCT paint_struct;
@@ -70,18 +133,18 @@ LRESULT CALLBACK WindowProc(HWND hwnd,UINT uMsg,WPARAM wParam, LPARAM lParam)
 
             // all painting occurs here, between BeginPaint() and EndPaint()
             FillRect(hdc,&paint_struct.rcPaint,(HBRUSH)(COLOR_WINDOW + 1));
+            if(state)
+            {
+                // print the text and format escape sequences
+                RECT rc;
+                GetClientRect(hwnd,&rc);
+                DrawText(hdc,state->text,state->textLen,&rc,DT_LEFT | DT_TOP | DT_WORDBREAK | DT_EXPANDTABS);
+            }
 
             EndPaint(hwnd,&paint_struct);
         }
         return 0;
-        case WM_LBUTTONDOWN:
-        {
-            WCHAR szFilename[MAX_PATH];
-            HINSTANCE hIns = GetModuleHandle(NULL);
-            GetModuleFileName(hIns,szFilename,MAX_PATH);
-            MessageBox(hwnd,szFilename,L"The program file is:",MB_OK | MB_ICONINFORMATION);
-        }
-        return 0;
+        
     }
     return DefWindowProc(hwnd,uMsg,wParam,lParam);
 }
